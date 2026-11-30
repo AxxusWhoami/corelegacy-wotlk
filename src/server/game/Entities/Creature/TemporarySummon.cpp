@@ -319,6 +319,10 @@ void TempSummon::UnSummon(Milliseconds msTime)
             owner->ToGameObject()->AI()->SummonedCreatureDespawn(this);
     }
 
+    if (HasUnitTypeMask(UNIT_MASK_MINION))
+        if (Unit* owner = GetOwner())
+            owner->SetMinion(static_cast<Minion*>(this), false);
+
     AddObjectToRemoveList();
 }
 

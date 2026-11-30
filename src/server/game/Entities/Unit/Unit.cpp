@@ -7716,7 +7716,8 @@ void Unit::SetMinion(Minion* minion, bool apply)
             return;
         }
 
-        m_Controlled.erase(minion);
+        if (!m_Controlled.erase(minion))
+            return;
 
         if (minion->m_Properties && minion->m_Properties->Type == SUMMON_TYPE_MINIPET)
         {
@@ -8074,6 +8075,15 @@ void Unit::RemoveAllControlled(bool onDeath /*= false*/)
             if (!(onDeath && !IsPlayer() && target->IsGuardian()))
             {
                 target->ToTempSummon()->UnSummon();
+
+                if (m_Controlled.count(target))
+                {
+                    if (target->HasUnitTypeMask(UNIT_MASK_MINION))
+                        SetMinion(static_cast<Minion*>(target), false);
+                    else
+                        m_Controlled.erase(target);
+                }
+
                 it = m_Controlled.begin();
             }
             else

@@ -135,6 +135,10 @@ void Totem::UnSummon(Milliseconds msTime)
         return;
     }
 
+    if (GetSummonType() == TEMPSUMMON_DESPAWNED)
+        return;
+    SetTempSummonType(TEMPSUMMON_DESPAWNED);
+
     CombatStop();
     RemoveAurasDueToSpell(GetSpell(), GetGUID());
 
@@ -174,6 +178,8 @@ void Totem::UnSummon(Milliseconds msTime)
                 }
             }
         }
+
+        owner->SetMinion(this, false);
     }
 
     AddObjectToRemoveList();
