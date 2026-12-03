@@ -516,6 +516,17 @@ std::size_t MySQLConnection::EscapeString(char* to, char const* from, std::size_
 
 void MySQLConnection::Ping()
 {
+    if (!m_Mysql)
+    {
+        LOG_ERROR("sql.sql", "MySQLConnection::Ping() called with null m_Mysql (reconnecting={}). Attempting to reopen...", m_reconnecting);
+        if (Open() != 0)
+        {
+            LOG_ERROR("sql.sql", "MySQLConnection::Ping() failed to reopen connection.");
+            return;
+        }
+        m_reconnecting = false;
+    }
+
     mysql_ping(m_Mysql);
 }
 
