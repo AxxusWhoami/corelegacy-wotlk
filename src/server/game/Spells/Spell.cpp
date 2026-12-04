@@ -4001,11 +4001,25 @@ void Spell::_cast(bool skipCheck)
         // xinef: take into account SPELL_ATTR3_SUPPRESS_TARGET_PROCS
         if ((m_targets.GetTargetMask() & TARGET_FLAG_UNIT) && GetSpellInfo()->DmgClass != SPELL_DAMAGE_CLASS_NONE &&
             !GetSpellInfo()->HasAttribute(SPELL_ATTR3_SUPPRESS_TARGET_PROCS) && !IsFromPreDeathAura())
-            if (!playerCaster->m_Controlled.empty())
-                for (Unit::ControlSet::iterator itr = playerCaster->m_Controlled.begin(); itr != playerCaster->m_Controlled.end(); ++itr)
-                    if (Unit* pet = *itr)
-                        if (pet->IsAlive() && pet->IsCreature())
-                            pet->ToCreature()->AI()->OwnerAttacked(m_targets.GetUnitTarget());
+        {
+            if (Unit* target = m_targets.GetUnitTarget())
+            {
+                if (!playerCaster->m_Controlled.empty())
+                {
+                    // Copia segura para evitar invalidación de iteradores si OwnerAttacked modifica m_Controlled
+                    Unit::ControlSet controlledCopy = playerCaster->m_Controlled;
+                    for (Unit* pet : controlledCopy)
+                    {
+                        if (!pet || !pet->IsInWorld() || !pet->IsAlive())
+                            continue;
+
+                        if (Creature* creaturePet = pet->ToCreature())
+                            if (creaturePet->IsAIEnabled && creaturePet->AI())
+                                creaturePet->AI()->OwnerAttacked(target);
+                    }
+                }
+            }
+        }
     }
 
     SetExecutedCurrently(true);
@@ -4264,7 +4278,7 @@ void Spell::_cast(bool skipCheck)
 
     // Call CreatureAI hook on successful cast
     if (Creature* caster = unitCaster ? unitCaster->ToCreature() : nullptr)
-        if (caster->IsAIEnabled)
+        if (caster->IsAIEnabled && caster->AI())
             caster->AI()->OnSpellCast(GetSpellInfo());
 }
 
