@@ -59,23 +59,34 @@ void VisibleNotifier::SendToSelf()
     }
 
     VisibleWorldObjectsMap* visibleWorldObjects = i_player.GetObjectVisibilityContainer().GetVisibleWorldObjectsMap();
-    for (VisibleWorldObjectsMap::iterator itr = visibleWorldObjects->begin(); itr != visibleWorldObjects->end();)
+    if (visibleWorldObjects)
     {
-        WorldObject* obj = itr->second;
-        if (!i_player.IsWorldObjectOutOfSightRange(obj)
-            || i_player.CanSeeOrDetect(obj, false, true))
+        for (VisibleWorldObjectsMap::iterator itr = visibleWorldObjects->begin(); itr != visibleWorldObjects->end();)
         {
-            ++itr;
-            continue;
+            ObjectGuid const objGuid = itr->first;
+            WorldObject* obj = ObjectAccessor::GetWorldObject(i_player, objGuid);
+            if (!obj || obj != itr->second || !obj->IsInWorld())
+            {
+                i_data.AddOutOfRangeGUID(objGuid);
+                itr = visibleWorldObjects->erase(itr);
+                continue;
+            }
+
+            if (!i_player.IsWorldObjectOutOfSightRange(obj)
+                || i_player.CanSeeOrDetect(obj, false, true))
+            {
+                ++itr;
+                continue;
+            }
+
+            i_data.AddOutOfRangeGUID(objGuid);
+
+            if (Player* objPlayer = obj->ToPlayer())
+                objPlayer->UpdateVisibilityOf(&i_player);
+
+            // Clean up references
+            itr = i_player.GetObjectVisibilityContainer().UnlinkVisibilityFromPlayer(obj, itr);
         }
-
-        i_data.AddOutOfRangeGUID(obj->GetGUID());
-
-        if (Player* objPlayer = obj->ToPlayer())
-            objPlayer->UpdateVisibilityOf(&i_player);
-
-        // Clean up references
-        itr = i_player.GetObjectVisibilityContainer().UnlinkVisibilityFromPlayer(obj, itr);
     }
 
     if (!i_data.HasData())

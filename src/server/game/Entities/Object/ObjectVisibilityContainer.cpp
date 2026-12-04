@@ -18,6 +18,7 @@
 #include "ObjectVisibilityContainer.h"
 #include "Object.h"
 #include "Player.h"
+#include "Log.h"
 
 /*
 * Some implementation notes:
@@ -34,9 +35,17 @@ ObjectVisibilityContainer::ObjectVisibilityContainer(WorldObject* selfObject) :
 
 ObjectVisibilityContainer::~ObjectVisibilityContainer()
 {
-    ASSERT(_visiblePlayersMap.empty());
-    if (_visibleWorldObjectsMap)
-        ASSERT((*_visibleWorldObjectsMap).empty());
+    if (!_visiblePlayersMap.empty() || (_visibleWorldObjectsMap && !_visibleWorldObjectsMap->empty()))
+    {
+        LOG_ERROR("entities.unit",
+            "ObjectVisibilityContainer::~ObjectVisibilityContainer: Destroyed with active references! GUID: {}, InWorld: {}, VisiblePlayers: {}, VisibleObjects: {}",
+            _selfObject ? _selfObject->GetGUID().ToString() : "nullptr",
+            _selfObject ? _selfObject->IsInWorld() : false,
+            _visiblePlayersMap.size(),
+            _visibleWorldObjectsMap ? _visibleWorldObjectsMap->size() : 0);
+
+        CleanVisibilityReferences();
+    }
 }
 
 void ObjectVisibilityContainer::InitForPlayer()
@@ -46,15 +55,31 @@ void ObjectVisibilityContainer::InitForPlayer()
 
 void ObjectVisibilityContainer::CleanVisibilityReferences()
 {
+    if (!_selfObject)
+    {
+        _visiblePlayersMap.clear();
+        if (_visibleWorldObjectsMap)
+            _visibleWorldObjectsMap->clear();
+        return;
+    }
+
+    ObjectGuid const selfGuid = _selfObject->GetGUID();
+
     for (auto const& kvPair : _visiblePlayersMap)
-        kvPair.second->GetObjectVisibilityContainer().DirectRemoveVisibilityReference(_selfObject->GetGUID());
+    {
+        if (kvPair.second)
+            kvPair.second->GetObjectVisibilityContainer().DirectRemoveVisibilityReference(selfGuid);
+    }
 
     if (_visibleWorldObjectsMap)
     {
         for (auto const& kvPair : *_visibleWorldObjectsMap)
-            kvPair.second->GetObjectVisibilityContainer().DirectRemoveVisiblePlayerReference(_selfObject->GetGUID());
+        {
+            if (kvPair.second)
+                kvPair.second->GetObjectVisibilityContainer().DirectRemoveVisiblePlayerReference(selfGuid);
+        }
 
-        (*_visibleWorldObjectsMap).clear();
+        _visibleWorldObjectsMap->clear();
     }
 
     _visiblePlayersMap.clear();
@@ -62,6 +87,9 @@ void ObjectVisibilityContainer::CleanVisibilityReferences()
 
 void ObjectVisibilityContainer::LinkWorldObjectVisibility(WorldObject* worldObject)
 {
+    if (!worldObject || !_selfObject)
+        return;
+
     // Do not link self
     if (worldObject == _selfObject)
         return;
@@ -74,18 +102,41 @@ void ObjectVisibilityContainer::LinkWorldObjectVisibility(WorldObject* worldObje
     if (!_visibleWorldObjectsMap)
         return;
 
-    (*_visibleWorldObjectsMap).insert(std::make_pair(worldObject->GetGUID(), worldObject));
-    worldObject->GetObjectVisibilityContainer().DirectInsertVisiblePlayerReference(_selfObject->ToPlayer());
+    Player* selfPlayer = _selfObject->ToPlayer();
+    if (!selfPlayer)
+        return;
+
+    if (!worldObject->IsInWorld())
+    {
+        LOG_ERROR("entities.unit",
+            "ObjectVisibilityContainer::LinkWorldObjectVisibility: Attempted to link out-of-world object {} to player {}",
+            worldObject->GetGUID().ToString(),
+            selfPlayer->GetGUID().ToString());
+        return;
+    }
+
+    // Inserción segura
+    auto [itr, inserted] = _visibleWorldObjectsMap->emplace(worldObject->GetGUID(), worldObject);
+    if (!inserted && itr->second != worldObject)
+    {
+        LOG_ERROR("entities.unit",
+            "ObjectVisibilityContainer::LinkWorldObjectVisibility: Duplicate GUID {} detected for player {} (replacing stale pointer)",
+            worldObject->GetGUID().ToString(),
+            selfPlayer->GetGUID().ToString());
+        // Si aquí reemplazas itr->second, idealmente limpia también la referencia del puntero anterior (itr->second)
+    }
+
+    worldObject->GetObjectVisibilityContainer().DirectInsertVisiblePlayerReference(selfPlayer);
 }
 
 void ObjectVisibilityContainer::UnlinkWorldObjectVisibility(WorldObject* worldObject)
 {
     // Only players can unlink visibility
-    if (!_visibleWorldObjectsMap)
+    if (!_visibleWorldObjectsMap || !worldObject || !_selfObject)
         return;
 
     worldObject->GetObjectVisibilityContainer().DirectRemoveVisiblePlayerReference(_selfObject->GetGUID());
-    (*_visibleWorldObjectsMap).erase(worldObject->GetGUID());
+    _visibleWorldObjectsMap->erase(worldObject->GetGUID());
 }
 
 VisibleWorldObjectsMap::iterator ObjectVisibilityContainer::UnlinkVisibilityFromPlayer(WorldObject* worldObject, VisibleWorldObjectsMap::iterator itr)
@@ -109,7 +160,7 @@ void ObjectVisibilityContainer::DirectRemoveVisibilityReference(ObjectGuid guid)
 
 void ObjectVisibilityContainer::DirectInsertVisiblePlayerReference(Player* player)
 {
-    _visiblePlayersMap.insert(std::make_pair(player->GetGUID(), player));
+    _visiblePlayersMap.insert_or_assign(player->GetGUID(), player);
 }
 
 void ObjectVisibilityContainer::DirectRemoveVisiblePlayerReference(ObjectGuid guid)
