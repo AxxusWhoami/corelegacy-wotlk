@@ -3098,14 +3098,16 @@ void WorldObject::DestroyForVisiblePlayers()
         return;
 
     VisiblePlayersMap& visiblePlayerMap = GetObjectVisibilityContainer().GetVisiblePlayersMap();
-    for (VisiblePlayersMap::iterator itr = visiblePlayerMap.begin(); itr != visiblePlayerMap.end();)
+    while (!visiblePlayerMap.empty())
     {
+        VisiblePlayersMap::iterator itr = visiblePlayerMap.begin();
         Player* player = itr->second;
 
-        DestroyForPlayer(player);
+        // Clean up visibility references first to avoid iterator invalidation on re-entrancy
+        GetObjectVisibilityContainer().UnlinkVisibilityFromWorldObject(player, itr);
 
-        // Clean up visibility references now
-        itr = GetObjectVisibilityContainer().UnlinkVisibilityFromWorldObject(player, itr);
+        if (player)
+            DestroyForPlayer(player);
     }
 }
 
