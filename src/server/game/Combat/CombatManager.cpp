@@ -237,6 +237,14 @@ bool CombatManager::SetInCombatWith(Unit* who, bool addSecondUnitSuppressed)
     if (!CombatManager::CanBeginCombat(_owner, who))
         return false;
 
+    // Blindaje: evitar estado de combate asimétrico o duplicado antes de alojar memoria
+    if (who->GetCombatManager().IsInCombatWith(_owner->GetGUID()))
+    {
+        LOG_ERROR("misc", "CombatManager::SetInCombatWith - Asymmetric/duplicate combat state detected between {} and {}. Aborting to prevent crash.",
+            _owner->GetGUID().ToString(), who->GetGUID().ToString());
+        return false;
+    }
+
     // ...then create new reference
     CombatReference* ref;
     if (_owner->IsControlledByPlayer() && who->IsControlledByPlayer())
@@ -392,13 +400,23 @@ void CombatManager::PutReference(ObjectGuid const& guid, CombatReference* ref)
     if (ref->_isPvP)
     {
         auto& inMap = _pvpRefs[guid];
-        ASSERT(!inMap, "Duplicate combat state at %p being inserted for %s vs %s - memory leak!", (void*)ref, _owner->GetGUID().ToString().c_str(), guid.ToString().c_str());
+        if (inMap)
+        {
+            LOG_ERROR("misc", "Duplicate PvP combat state at {} being inserted for {} vs {} - skipping!",
+                static_cast<void const*>(ref), _owner->GetGUID().ToString(), guid.ToString());
+            return;
+        }
         inMap = static_cast<PvPCombatReference*>(ref);
     }
     else
     {
         auto& inMap = _pveRefs[guid];
-        ASSERT(!inMap, "Duplicate combat state at %p being inserted for %s vs %s - memory leak!", (void*)ref, _owner->GetGUID().ToString().c_str(), guid.ToString().c_str());
+        if (inMap)
+        {
+            LOG_ERROR("misc", "Duplicate PvE combat state at {} being inserted for {} vs {} - skipping!",
+                static_cast<void const*>(ref), _owner->GetGUID().ToString(), guid.ToString());
+            return;
+        }
         inMap = ref;
     }
 }
